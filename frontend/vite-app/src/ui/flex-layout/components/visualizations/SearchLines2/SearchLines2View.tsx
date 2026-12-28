@@ -33,8 +33,8 @@ type SearchLines2Model = {
   tasksByName: Map<string, TaskRow>;
   panelsByCell: Map<string, InteractionTaskUser>;
   submissionsByCell: Map<string, SubmissionRow[]>;
-};
   systemByUser: Map<string, string>;
+};
 
 type TimelineBounds = {
   start: number;

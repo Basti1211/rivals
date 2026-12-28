@@ -58,7 +58,6 @@ const TaskVideo: React.FC<TaskVideoProps> = ({ label, name, path, startTime, end
 
     video.currentTime = segment.start;
     video.pause();
-    setIsPlaying(false);
   }, [segment]);
 
   if (segment === null) {
@@ -106,16 +105,19 @@ const TaskVideo: React.FC<TaskVideoProps> = ({ label, name, path, startTime, end
 
   return (
     <div className="task-media-block">
-      <span className="task-field-label">{label}</span>
-      <span className="task-video-meta">
-        {segment.label} ({segment.startLabel} - {segment.endLabel})
-      </span>
+      <div className="task-video-heading">
+        <span className="task-field-label">{label}</span>
+        <span className="task-video-meta">
+          {segment.label} · {segment.startLabel} – {segment.endLabel}
+        </span>
+      </div>
       <video
         ref={videoRef}
         className="task-video"
         preload="metadata"
         src={segment.src}
         onLoadedMetadata={handleLoadedMetadata}
+        onEmptied={() => setIsPlaying(false)}
         onPause={() => setIsPlaying(false)}
         onPlay={() => setIsPlaying(true)}
         onTimeUpdate={handleTimeUpdate}
@@ -143,22 +145,22 @@ const TaskText: React.FC<{ label: string; value: string | null }> = ({ label, va
 const TaskVisualization: React.FC<TaskVisualizationProps> = ({ task }) => (
   <article className="task-visualization-card">
     <h2>
-      {task.name} <span>({task.taskGroup})</span>
+      {task.name} <span>{task.taskGroup}</span>
     </h2>
 
     <div className="task-visualization-content">
-      <TaskText label="Hint Text:" value={task.hint_text} />
+      <TaskText label="Hint" value={task.hint_text} />
       <TaskVideo
-        label="Hint Video:"
+        label="Hint video"
         name={task.hint_video}
         path={task.hint_video_path}
         startTime={task.hint_video_start_time}
         endTime={task.hint_video_end_time}
       />
 
-      <TaskText label="Target Text:" value={task.target_text} />
+      <TaskText label="Target" value={task.target_text} />
       <TaskVideo
-        label="Target Video:"
+        label="Target video"
         name={task.target_video}
         path={task.target_video_path}
         startTime={task.target_video_start_time}

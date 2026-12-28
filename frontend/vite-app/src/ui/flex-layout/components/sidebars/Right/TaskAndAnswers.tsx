@@ -74,33 +74,35 @@ const TaskAndAnswers: React.FC = () => {
     };
   }, [dataRevision]);
 
+  const tasks = tasksAndAnswers?.tasks.tasks ?? [];
+  const submissions = tasksAndAnswers?.submissions.submissions ?? [];
+
   return (
     <div
       className="task-visualization-sidebar"
       data-data-revision={refreshState.revision}
       data-last-data-change-at={refreshState.lastChangedAt ?? undefined}
-      data-task-count={tasksAndAnswers?.tasks.tasks.length ?? 0}
-      data-answer-count={tasksAndAnswers?.submissions.submissions.length ?? 0}
+      data-task-count={tasks.length}
+      data-answer-count={submissions.length}
       data-is-loading={isLoading}
       data-error-message={errorMessage ?? undefined}
     >
-      <h1>Performance</h1>
-
+      {(errorMessage || tasks.length === 0) && <h1>Performance</h1>}
       {errorMessage ? (
         <p className="task-visualization-status is-error">{errorMessage}</p>
       ) : isLoading && tasksAndAnswers === null ? (
         <p className="task-visualization-status">Loading tasks...</p>
-      ) : tasksAndAnswers && tasksAndAnswers.tasks.tasks.length > 0 ? (
+      ) : tasks.length > 0 ? (
         <>
           <TaskPerformanceHeatmap
-            tasks={tasksAndAnswers.tasks.tasks}
-            submissions={tasksAndAnswers.submissions.submissions}
+            tasks={tasks}
+            submissions={submissions}
             onTaskClick={handleTaskClick}
           />
 
-          <h1 className="task-list-heading">Tasks</h1>
+          <h1 className="task-list-heading">Tasks <span>{tasks.length}</span></h1>
           <div className="task-visualization-list">
-            {tasksAndAnswers.tasks.tasks.map((task) => (
+            {tasks.map((task) => (
               <div
                 className="task-visualization-anchor"
                 key={task.name}

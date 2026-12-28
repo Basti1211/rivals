@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { SubmissionRow, TaskRow } from "../../../../../types/dataTypes";
 
 type TaskPerformanceHeatmapProps = {
@@ -22,9 +22,6 @@ type HeatmapModel = {
   maxTimeToCorrectMsByTask: Map<string, number>;
   maxCorrectCountByTask: Map<string, number>;
 };
-
-const DEFAULT_CELL_COLOR = "#cbd5e1";
-const CELL_WIDTH_PX = 42;
 
 const cellKey = (user: string, taskName: string): string => `${user}::${taskName}`;
 
@@ -138,29 +135,28 @@ const buildHeatmapModel = (tasks: TaskRow[], submissions: SubmissionRow[]): Heat
   return { users, cells, maxTimeToCorrectMsByTask, maxCorrectCountByTask };
 };
 
-const getTimeColor = (cell: HeatmapCell, maxTimeToCorrectMs: number): string => {
-  if (cell.timeToCorrectMs === null) {
-    return DEFAULT_CELL_COLOR;
+const MIN_TASK_WIDTH = 72;
+const countScale = ["#dcf6ef", "#a9e8d9", "#61d2bc", "#117e72", "#00564f"];
+const timeScale = ["#e0efff", "#b6dafe", "#7bb9fa", "#2f6dc4", "#1e448c"];
+
+const getCellStyle = (cell: HeatmapCell, model: HeatmapModel): React.CSSProperties => {
+  if (cell.correctCount === 0) {
+    return {};
   }
 
-  if (maxTimeToCorrectMs <= 0) {
-    return "#22c55e";
-  }
+  const name = cell.task.name;
+  const { timeToCorrectMs } = cell;
+  const timed = timeToCorrectMs !== null;
+  const scale = timed ? timeScale : countScale;
+  const score = timed
+    ? 1 - timeToCorrectMs / (model.maxTimeToCorrectMsByTask.get(name) || 1)
+    : cell.correctCount / (model.maxCorrectCountByTask.get(name) || 1);
+  const level = Math.min(scale.length - 1, Math.floor(score * scale.length));
 
-  const ratio = Math.min(1, cell.timeToCorrectMs / maxTimeToCorrectMs);
-  const hue = 142 - (ratio * 94);
-  const lightness = 48 + (ratio * 22);
-  return `hsl(${hue}, 78%, ${lightness}%)`;
-};
-
-const getCorrectCountColor = (cell: HeatmapCell, maxCorrectCount: number): string => {
-  if (cell.correctCount <= 0 || maxCorrectCount <= 0) {
-    return DEFAULT_CELL_COLOR;
-  }
-
-  const ratio = cell.correctCount / maxCorrectCount;
-  const lightness = 92 - (ratio * 45);
-  return `hsl(142, 68%, ${lightness}%)`;
+  return {
+    backgroundColor: scale[level],
+    color: level >= 3 ? "#fff" : "#102535",
+  };
 };
 
 const formatTime = (milliseconds: number): string => {
@@ -177,6 +173,10 @@ const getCellLabel = (cell: HeatmapCell): string => {
 };
 
 const getCellTitle = (cell: HeatmapCell): string => {
+  if (cell.submissions.length === 0) {
+    return `${cell.user} / ${cell.task.name}: no submissions`;
+  }
+
   if (cell.task.finished_after_correct_answer) {
     const performance = cell.timeToCorrectMs === null
       ? "not solved"
@@ -187,37 +187,14 @@ const getCellTitle = (cell: HeatmapCell): string => {
   return `${cell.user} / ${cell.task.name}: ${cell.correctCount} correct, ${cell.wrongCount} wrong`;
 };
 
-const getCrossCenter = (index: number): { x: number; y: number } => {
-  const columns = 3;
-  const column = index % columns;
-  const row = Math.floor(index / columns);
-
-  return {
-    x: 10 + (column * 11),
-    y: 7 + ((row % 3) * 8),
-  };
-};
-
-const WrongAnswerMarks: React.FC<{ count: number }> = ({ count }) => {
-  if (count <= 0) {
-    return null;
-  }
-
-  return (
-    <svg className="performance-wrong-marks" viewBox={`0 0 ${CELL_WIDTH_PX} 30`} aria-hidden="true">
-      {Array.from({ length: count }, (_, index) => {
-        const { x, y } = getCrossCenter(index);
-
-        return (
-          <g key={index} stroke="#dc2626" strokeLinecap="round" strokeWidth="1.5">
-            <line x1={x - 2.5} y1={y - 2.5} x2={x + 2.5} y2={y + 2.5} />
-            <line x1={x - 2.5} y1={y + 2.5} x2={x + 2.5} y2={y - 2.5} />
-          </g>
-        );
-      })}
-    </svg>
-  );
-};
+const ColorKey: React.FC<{ scale: string[]; label: string }> = ({ scale, label }) => (
+  <div className="performance-key">
+    <div className="performance-scale" aria-hidden="true">
+      {scale.map((color) => <i key={color} style={{ backgroundColor: color }} />)}
+    </div>
+    {label}
+  </div>
+);
 
 const TaskPerformanceHeatmap: React.FC<TaskPerformanceHeatmapProps> = ({
   tasks,
@@ -228,71 +205,126 @@ const TaskPerformanceHeatmap: React.FC<TaskPerformanceHeatmapProps> = ({
     () => buildHeatmapModel(tasks, submissions),
     [tasks, submissions],
   );
-  const gridStyle = {
-    gridTemplateColumns: `88px repeat(${tasks.length}, ${CELL_WIDTH_PX}px)`,
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const userHeadingRef = useRef<HTMLTableCellElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  useEffect(() => {
+    const viewport = scrollRef.current;
+    const userHeading = userHeadingRef.current;
+    if (!viewport || !userHeading) return;
+
+    const updateNavigation = () => {
+      setCanScrollLeft(viewport.scrollLeft > 1);
+      setCanScrollRight(viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 1);
+    };
+
+    // Fit whole task columns in the space beside the pinned user names.
+    const observer = new ResizeObserver(() => {
+      const available = viewport.clientWidth - userHeading.getBoundingClientRect().width;
+      const visible = Math.max(1, Math.floor(available / MIN_TASK_WIDTH));
+      viewport.style.setProperty("--task-width", `${available / visible}px`);
+      updateNavigation();
+    });
+    observer.observe(viewport);
+    viewport.addEventListener("scroll", updateNavigation);
+    return () => {
+      observer.disconnect();
+      viewport.removeEventListener("scroll", updateNavigation);
+    };
+  }, [model]);
+
+  const scrollTasks = (direction: number) => {
+    const viewport = scrollRef.current;
+    const userHeading = userHeadingRef.current;
+    if (!viewport || !userHeading) return;
+
+    viewport.scrollBy({ left: direction * (viewport.clientWidth - userHeading.offsetWidth) });
   };
 
   if (model.users.length === 0) {
     return (
-      <p className="task-visualization-status">
-        No submissions loaded yet.
-      </p>
+      <>
+        <h1>Performance</h1>
+        <p className="task-visualization-status">No submissions loaded yet.</p>
+      </>
     );
   }
 
   return (
-    <div className="performance-heatmap-wrap">
-      <div className="performance-heatmap" role="table">
-        <div className="performance-heatmap-row performance-heatmap-header" role="row" style={gridStyle}>
-          <div className="performance-user-heading" role="columnheader">User</div>
-          {tasks.map((task) => (
-            <div className="performance-task-heading" key={task.name} role="columnheader">
-              <button
-                className="performance-task-button"
-                type="button"
-                title={task.name}
-                onClick={() => onTaskClick(task.name)}
-              >
-                {task.name}
-              </button>
-            </div>
-          ))}
-        </div>
-
-        {model.users.map((user) => (
-          <div className="performance-heatmap-row" key={user} role="row" style={gridStyle}>
-            <div className="performance-user-label" role="rowheader" title={user}>
-              {user}
-            </div>
-
-            {tasks.map((task) => {
-              const cell = model.cells.get(cellKey(user, task.name));
-
-              if (!cell) {
-                return <div className="performance-cell" key={task.name} role="cell" />;
-              }
-
-              const backgroundColor = task.finished_after_correct_answer
-                ? getTimeColor(cell, model.maxTimeToCorrectMsByTask.get(task.name) ?? 0)
-                : getCorrectCountColor(cell, model.maxCorrectCountByTask.get(task.name) ?? 0);
-
-              return (
-                <div
-                  className="performance-cell"
-                  key={task.name}
-                  role="cell"
-                  style={{ backgroundColor }}
-                  title={getCellTitle(cell)}
-                >
-                  <span className="performance-cell-value">{getCellLabel(cell)}</span>
-                  <WrongAnswerMarks count={cell.wrongCount} />
-                </div>
-              );
-            })}
+    <>
+      <div className="performance-heading">
+        <h1>Performance</h1>
+        {(canScrollLeft || canScrollRight) && (
+          <div className="performance-navigation">
+            <button type="button" aria-label="Previous tasks" disabled={!canScrollLeft} onClick={() => scrollTasks(-1)}>
+              ←
+            </button>
+            <button type="button" aria-label="Next tasks" disabled={!canScrollRight} onClick={() => scrollTasks(1)}>
+              →
+            </button>
           </div>
-        ))}
+        )}
       </div>
-    </div>
+      <div className="performance-panel">
+        <div className="performance-heatmap-wrap" ref={scrollRef} tabIndex={0} role="region" aria-label="Task performance">
+          <table className="performance-heatmap" aria-label="Performance by user and task">
+            <thead>
+              <tr>
+                <th ref={userHeadingRef} scope="col">User</th>
+                {tasks.map((task) => (
+                  <th scope="col" key={task.name}>
+                    <button
+                      className="performance-task-button"
+                      type="button"
+                      title={`View ${task.name}`}
+                      onClick={() => onTaskClick(task.name)}
+                    >
+                      <span>{task.name}</span>
+                    </button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {model.users.map((user) => (
+                <tr key={user}>
+                  <th scope="row" title={user}><span>{user}</span></th>
+                  {tasks.map((task) => {
+                    const cell = model.cells.get(cellKey(user, task.name));
+                    if (!cell) return <td key={task.name} />;
+
+                    const title = getCellTitle(cell);
+                    return (
+                      <td key={task.name} title={title} aria-label={title} style={getCellStyle(cell, model)}>
+                        <div className="performance-cell">
+                          {getCellLabel(cell) || "–"}
+                          {cell.wrongCount > 0 && (
+                            <span className="performance-wrong">× {cell.wrongCount}</span>
+                          )}
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="performance-legend">
+          {tasks.some((task) => !task.finished_after_correct_answer) && (
+            <ColorKey scale={countScale} label="More correct answers" />
+          )}
+          {tasks.some((task) => task.finished_after_correct_answer) && (
+            <ColorKey scale={timeScale} label="Faster correct answer" />
+          )}
+          <div className="performance-key"><span className="performance-wrong">×</span> Wrong answers</div>
+          <div className="performance-key"><span className="performance-empty">–</span> No correct answer</div>
+        </div>
+      </div>
+    </>
   );
 };
 
