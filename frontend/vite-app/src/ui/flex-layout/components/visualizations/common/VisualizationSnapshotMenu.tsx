@@ -7,7 +7,7 @@ import type {
 } from "../../../../../types/dataTypes";
 import {useLayout} from "../../../flex-layout-context/LayoutManagerContext";
 
-type VisualizationComponentType = "countBarchart" | "durationBarchart" | "searchLines" | "searchLines2";
+type VisualizationComponentType = "countBarchart" | "durationBarchart" | "searchLines" | "searchLines2" | "searchActivity" | "actionProbability";
 
 type VisualizationSnapshotMenuProps = {
   currentData: FetchInteractionDataResponse | null;
@@ -29,6 +29,8 @@ const visualizationTargets: Array<{
   {component: "countBarchart", name: "Count Barchart", allowCancel: true},
   {component: "durationBarchart", name: "Duration Barchart", allowCancel: false},
   {component: "searchLines2", name: "Search Lines", allowCancel: true},
+  {component: "searchActivity", name: "Search Activity", allowCancel: true},
+  {component: "actionProbability", name: "Action Probability", allowCancel: true},
 ];
 
 const cloneInteractionData = (
@@ -107,7 +109,7 @@ const normalizeSnapshotForTarget = (
     return snapshot;
   }
 
-  if (target.component === "searchLines" || target.component === "searchLines2") {
+  if (target.component === "searchLines" || target.component === "searchLines2" || target.component === "searchActivity") {
     snapshot = selectAllInteractions(snapshot);
   }
 

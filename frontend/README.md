@@ -17,7 +17,30 @@ Current visualization components include:
 - `Count Barchart`: Action frequency analysis.
 - `Duration Bar Chart`: Estimated task-time distribution by action.
 - `Search Lines`: Timeline-style interaction visualization.
+- `Search Activity`: An overview and detailed activity tracks for each user and task.
+- `Action Probability`: Cumulative and per-interval frequencies of a chosen action.
 - `Strategy Analysis`: Analysis views for classifier, motif, and efficiency workflows.
+
+### Search Activity
+
+Open **Search Activity** from the main toolbar and choose users and tasks with **Data**. To start from an existing chart, choose **Open as → Search Activity**. Each tab has independent filters, grouping, rank settings and time selections.
+
+Choose a group and select a row in the overview. The rows share an elapsed-time axis. Choose **Group by → User x Task** to compare all loaded pairs in a matrix. Each row represents a user and each column represents a task. Click a timeline to inspect that pair below the matrix. A dash indicates a missing pair.
+
+In **Data**, use **H** beside a user or system to select hierarchy nodes. The detail chart groups each active event by the selected node assigned to its leaf, using the same `abstract_type` as Count Barchart. Unmapped actions keep their logged names. **Interaction filters and extra lanes** follows those same selections. When you split a branch, its children get separate filters and colors in the overview and detail chart. Matching hierarchy paths share a filter across systems. If one system keeps the parent, its filter stays separate. You can mark nodes within a filter with diamonds. Overlays can repeat events from the main lanes and do not increase the interaction total.
+
+Bar heights represent event counts in adaptive time bins. The rank line shows the best recorded rank at each timestamp, with gaps for missing ranks. Its logarithmic scale runs from 0 at the bottom to 1,000 at the top. Higher ranks appear at the top and retain their exact values in the inspector. Amber triangles mark possible PraK overlooks using the Search Lines scroll rule. Click the chart or step through timestamps to inspect simultaneous events and their metadata. Drag across the detail chart and choose **Open Selection as...** to analyze a range in a count or duration chart.
+
+### Action Probability
+
+Open **Action Probability** from the toolbar or use **Open as** on an existing chart. Use **Data** to choose user–task pairs and hierarchy levels. Search **Action** for a selected hierarchy path or a logged action name.
+
+- **Cumulative** shows the fraction of eligible pairs that recorded the action at least once from task start through time *t*, including actions exactly at *t*. Only the first occurrence matters. The fitted axis shows all first occurrences. Choose **Full duration** to see the rest of the task window.
+- **Per interval** counts a pair once in every time interval in which the action occurred. Intervals include their start and exclude their end, except for the final interval, which includes the last timestamp.
+
+The denominator stays fixed, including pairs that finished early or never recorded the action. It includes pairs with valid task times whose user has the selected hierarchy path or logged action available. Unmapped actions are available for users who logged them in the loaded data. Cancelled, unselected and inactive events are excluded. **By system** calculates each system's percentages separately. These percentages describe the loaded observations.
+
+Hover over the chart or drag the time slider to inspect counts. Click to hold a time, or enter seconds in **Inspect at**.
 
 ## Data Loading
 

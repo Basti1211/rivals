@@ -18,6 +18,12 @@ const HeaderMenu: React.FC = () => {
      const handleSearchLines2 = () => {
         addTabToActiveTabSet("Search Lines", "searchLines2");
     };
+    const handleSearchActivity = () => {
+        addTabToActiveTabSet("Search Activity", "searchActivity");
+    };
+    const handleActionProbability = () => {
+        addTabToActiveTabSet("Action Probability", "actionProbability");
+    };
     const handleStrategyAnalysis = () => {
         addTabToActiveTabSet("Strategy Analysis", "strategyAnalysis");
     };
@@ -58,6 +64,20 @@ const HeaderMenu: React.FC = () => {
                     onClick={handleSearchLines2}
                 >
                     Search Lines
+                </Button>
+                <Button
+                    className="app-header__summary-button"
+                    type="primary"
+                    onClick={handleSearchActivity}
+                >
+                    Search Activity
+                </Button>
+                <Button
+                    className="app-header__summary-button"
+                    type="primary"
+                    onClick={handleActionProbability}
+                >
+                    Action Probability
                 </Button>
                 <Button
                     className="app-header__summary-button"

@@ -3,7 +3,8 @@ import DataLoader from "./components/sidebars/Left/DataLoader.js";
 import TaskVisualization from "./components/sidebars/Right/TaskAndAnswers.js";
 import CountBarchart from './components/visualizations/CountBarchart/CountBarchart.tsx';
 import DurationBarchart from './components/visualizations/DurationBarchart/DurationBarchart.tsx';
-import SearchLines2 from './components/visualizations/SearchLines2/SearchLines2.tsx';
+import SearchLines2, {SearchActivity} from './components/visualizations/SearchLines2/SearchLines2.tsx';
+import ActionProbability from './components/visualizations/ActionProbability/ActionProbabilityView.tsx';
 import StrategyAnalysis from './components/visualizations/StrategyAnalysis/StrategyAnalysis.tsx';
 import Summary from './components/visualizations/summary/Summary.tsx';
 import ExplanationVideo from './components/help/ExplanationVideo.tsx';
@@ -35,6 +36,10 @@ export const factory = (node: TabNode) => {
             return <CountBarchart visualizationId={node.getId()} initialData={getInitialData(node)}/>
         case "durationBarchart":
             return <DurationBarchart visualizationId={node.getId()} initialData={getInitialData(node)}/>
+        case "actionProbability":
+            return <ActionProbability visualizationId={node.getId()} initialData={getInitialData(node)}/>;
+        case "searchActivity":
+            return <SearchActivity visualizationId={node.getId()} initialData={getInitialData(node)}/>;
         case "searchLines2":
             return <SearchLines2 visualizationId={node.getId()} initialData={getInitialData(node)}/>
         case "strategyAnalysis":

@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from "react";
+import {useMemo, useState} from "react";
 import type React from "react";
 import {Button, Dropdown, Select, Switch} from "antd";
 import type {MenuProps} from "antd";
@@ -11,20 +11,17 @@ import type {
   TaskRow,
   UserRow,
 } from "../../../../../types/dataTypes";
+import type {TimelineViewProps} from "../common/TimelineTab";
 import {useLayout} from "../../../flex-layout-context/LayoutManagerContext";
+import LayeredSearchLines from "./LayeredSearchLines.tsx";
+import {activityHierarchy, matchesActivityPath, type LayeredBand} from "./layeredTimeline.ts";
+import {buildOverlayGroups, type OverlayGroup, type OverlayOption} from "./timelineOverlayGroups.ts";
 import SearchLines2ZoomPanel from "./SearchLines2ZoomPanel";
 
+export type {OverlayOption} from "./timelineOverlayGroups.ts";
 export type RankField = "frameRank" | "videoRank";
-type ColumnMode = "task" | "user" | "taskGroup";
+export type ColumnMode = "task" | "user" | "taskGroup" | "pair";
 type SelectionSnapshotTarget = "countBarchart" | "durationBarchart";
-
-type SearchLines2ViewProps = {
-  data: FetchInteractionDataResponse | null;
-  dataSelector?: React.ReactNode;
-  onOpenDataManipulator: () => void;
-  informationAction?: React.ReactNode;
-  snapshotActions?: React.ReactNode;
-};
 
 type SearchLines2Model = {
   users: string[];
@@ -60,7 +57,7 @@ type TimelineColumn = {
   bands: TimelineBandData[];
 };
 
-type TimeRangeSelection = {
+export type TimeRangeSelection = {
   id: string;
   bandId: string;
   user: string;
@@ -76,32 +73,9 @@ type ActiveTimeRangeDrag = {
   currentY: number;
 };
 
-type MutableHierarchyNode = {
-  name: string;
-  children: MutableHierarchyNode[];
-};
-
 type ScrollMetadataRange = {
   start: number;
   end: number;
-};
-
-export type OverlayOption = {
-  id: string;
-  name: string;
-  depth: number;
-  groupId: string;
-  path: string[];
-  color: string;
-  descendantNames: string[];
-  leafNames: string[];
-};
-
-type OverlayGroup = {
-  id: string;
-  name: string;
-  color: string;
-  options: OverlayOption[];
 };
 
 export type OverlaySelection = {
@@ -135,18 +109,6 @@ const SUBMISSION_UNEVALUATED_COLOR = "#9ca3af";
 const SUBMISSION_WRONG_COLOR = "#dc2626";
 const MISSING_GROUP_LABEL = "No task group";
 const MIN_MAIN_SELECTION_WIDTH = 10;
-const OVERLAY_COLORS = [
-  "#377eb8",
-  "#ff7f00",
-  "#984ea3",
-  "#e41a1c",
-  "#a65628",
-  "#f781bf",
-  "#999999",
-  "#ffff33",
-  "#6a3d9a",
-  "#b15928",
-];
 const MARKER_SHAPES: MarkerShape[] = [
   "circle",
   "triangle",
@@ -401,96 +363,6 @@ const getSubmissionTooltip = (
     `Answer text: ${submission.answer_text ?? "null"}`,
     `Answer video: ${submission.answer_video ?? "null"}`,
   ].join("\n");
-};
-
-const mergeHierarchyNodes = (
-  targetNodes: MutableHierarchyNode[],
-  sourceNodes: InteractionHierarchyNode[],
-): void => {
-  sourceNodes.forEach((sourceNode) => {
-    let targetNode = targetNodes.find((candidate) => candidate.name === sourceNode.Name);
-
-    if (!targetNode) {
-      targetNode = {
-        name: sourceNode.Name,
-        children: [],
-      };
-      targetNodes.push(targetNode);
-    }
-
-    mergeHierarchyNodes(targetNode.children, sourceNode.Children ?? []);
-  });
-};
-
-const getDescendantNames = (node: MutableHierarchyNode): string[] => {
-  return [
-    node.name,
-    ...node.children.flatMap(getDescendantNames),
-  ];
-};
-
-const getLeafNames = (node: MutableHierarchyNode): string[] => {
-  if (!node.children.length) {
-    return [node.name];
-  }
-
-  return node.children.flatMap(getLeafNames);
-};
-
-const getOptionsByDepth = (
-  rootNode: MutableHierarchyNode,
-  groupId: string,
-  color: string,
-): OverlayOption[] => {
-  const optionsByDepth = new Map<number, OverlayOption[]>();
-
-  const visit = (node: MutableHierarchyNode, path: string[], depth: number): void => {
-    const nextPath = [...path, node.name];
-    const option: OverlayOption = {
-      id: JSON.stringify(nextPath),
-      name: node.name,
-      depth,
-      groupId,
-      path: nextPath,
-      color,
-      descendantNames: getDescendantNames(node),
-      leafNames: getLeafNames(node),
-    };
-
-    optionsByDepth.set(depth, [...(optionsByDepth.get(depth) ?? []), option]);
-    node.children.forEach((child) => visit(child, nextPath, depth + 1));
-  };
-
-  visit(rootNode, [], 1);
-
-  return Array.from(optionsByDepth.entries())
-    .sort(([firstDepth], [secondDepth]) => firstDepth - secondDepth)
-    .flatMap(([, options]) => options);
-};
-
-const buildOverlayGroups = (data: FetchInteractionDataResponse | null): OverlayGroup[] => {
-  if (!data) {
-    return [];
-  }
-
-  const displayedUsers = new Set(data.interactions.map((interactionGroup) => interactionGroup.user));
-  const mergedRoots: MutableHierarchyNode[] = [];
-
-  data.users.users
-    .filter((user) => displayedUsers.has(user.user))
-    .forEach((user) => mergeHierarchyNodes(mergedRoots, user.hierarchy));
-
-  return mergedRoots.map((rootNode, index) => {
-    const color = OVERLAY_COLORS[index % OVERLAY_COLORS.length];
-    const id = JSON.stringify([rootNode.name]);
-
-    return {
-      id,
-      name: rootNode.name,
-      color,
-      options: getOptionsByDepth(rootNode, id, color),
-    };
-  });
 };
 
 const getOverlayOptionById = (overlayGroups: OverlayGroup[]): Map<string, OverlayOption> => {
@@ -1234,6 +1106,7 @@ const getColumnBands = (
     });
   }
 
+  // The pair matrix displays all task columns side by side.
   return model.tasks.map((taskName) => ({
     id: taskName,
     label: taskName,
@@ -1243,9 +1116,10 @@ const getColumnBands = (
 };
 
 const SelectionSnapshotMenu: React.FC<{
+  source: "searchLines2" | "searchActivity";
   data: FetchInteractionDataResponse | null;
   selections: TimeRangeSelection[];
-}> = ({data, selections}) => {
+}> = ({source, data, selections}) => {
   const {addTabToActiveTabSet} = useLayout();
   const hasSelection = selections.length > 0;
   const items: MenuProps["items"] = [
@@ -1265,7 +1139,7 @@ const SelectionSnapshotMenu: React.FC<{
       targetComponent,
       {
         initialData,
-        sourceVisualizationType: "searchLines2",
+        sourceVisualizationType: source,
       },
     );
   };
@@ -1822,6 +1696,7 @@ const SearchLines2Column: React.FC<{
 };
 
 const OverlayControls: React.FC<{
+  placeholder?: string;
   overlayGroups: OverlayGroup[];
   overlaySelections: OverlaySelection[];
   overlayOptionById: Map<string, OverlayOption>;
@@ -1831,6 +1706,7 @@ const OverlayControls: React.FC<{
   onToggleLeafSymbols: (optionId: string, useLeafSymbols: boolean) => void;
   onToggleCancelledGroup: (groupId: string) => void;
 }> = ({
+  placeholder = "Draw symbols for event type",
   overlayGroups,
   overlaySelections,
   overlayOptionById,
@@ -1872,7 +1748,7 @@ const OverlayControls: React.FC<{
               <Select
                 className="search-lines-overlay-select"
                 value={undefined}
-                placeholder="Draw symbols for event type"
+                placeholder={placeholder}
                 popupMatchSelectWidth={false}
                 options={group.options.map((option) => ({
                   value: option.id,
@@ -1954,67 +1830,30 @@ const OverlayControls: React.FC<{
   );
 };
 
-const SearchLines2View: React.FC<SearchLines2ViewProps> = ({
-  data,
-  dataSelector,
-  onOpenDataManipulator,
-  informationAction,
-  snapshotActions,
-}) => {
+function useTimeline(data: FetchInteractionDataResponse | null, filterMode: "roots" | "selected") {
   const [rankField, setRankField] = useState<RankField>("frameRank");
   const [columnMode, setColumnMode] = useState<ColumnMode>("task");
-  const [stackColumns, setStackColumns] = useState(false);
   const [includeDescendantMarkers, setIncludeDescendantMarkers] = useState(true);
   const [overlaySelections, setOverlaySelections] = useState<OverlaySelection[]>([]);
-  const [cancelledOverlayGroupIds, setCancelledOverlayGroupIds] = useState<Set<string>>(() => new Set());
+  const [hiddenGroups, setHiddenGroups] = useState<Set<string>>(() => new Set());
   const [selectedBandId, setSelectedBandId] = useState<string | null>(null);
-  const [timeRangeSelections, setTimeRangeSelections] = useState<TimeRangeSelection[]>([]);
+  const [ranges, setRanges] = useState<TimeRangeSelection[]>([]);
   const model = useMemo(() => buildModel(data), [data]);
+  const timeRangeSelections = useMemo(
+    () => ranges.filter(range => model.panelsByCell.has(range.bandId)),
+    [ranges, model],
+  );
   const columns = useMemo(() => getColumnBands(model, columnMode), [model, columnMode]);
-  const selectedBand = useMemo(() => (
-    selectedBandId
-      ? columns.flatMap((column) => column.bands).find((band) => band.id === selectedBandId) ?? null
-      : null
-  ), [columns, selectedBandId]);
-  const overlayGroups = useMemo(() => buildOverlayGroups(data), [data]);
+  const overlayGroups = useMemo(() => buildOverlayGroups(data, filterMode), [data, filterMode]);
+  const cancelledOverlayGroupIds = useMemo(
+    () => new Set(overlayGroups.filter(group => hiddenGroups.has(group.id)).map(group => group.id)),
+    [overlayGroups, hiddenGroups],
+  );
   const overlayOptionById = useMemo(() => getOverlayOptionById(overlayGroups), [overlayGroups]);
   const validOverlaySelections = useMemo(
     () => overlaySelections.filter((selection) => overlayOptionById.has(selection.optionId)),
     [overlayOptionById, overlaySelections],
   );
-  const topLevelColorsByUser = useMemo(
-    () => getTopLevelActionColors(data?.users.users ?? [], overlayGroups),
-    [data, overlayGroups],
-  );
-  const topLevelGroupIdsByUser = useMemo(
-    () => getTopLevelActionGroupIds(data?.users.users ?? [], overlayGroups),
-    [data, overlayGroups],
-  );
-  const selectedPairCount = data?.interactions.length ?? 0;
-  const interactionCount = data?.interactions.reduce(
-    (sum, interactionGroup) => sum + interactionGroup.interactions.length,
-    0,
-  ) ?? 0;
-  const selectedInteractionCount = useMemo(() => {
-    if (!data || !timeRangeSelections.length) {
-      return 0;
-    }
-
-    const rangesByBand = getSelectionRangesByBand(timeRangeSelections);
-
-    return data.interactions.reduce((sum, interactionGroup) => {
-      const ranges = rangesByBand.get(cellKey(interactionGroup.user, interactionGroup.task)) ?? [];
-
-      if (!ranges.length) {
-        return sum;
-      }
-
-      return sum + interactionGroup.interactions.filter((interaction) =>
-        isWithinAnySelectionRange(interaction.timestamp, ranges),
-      ).length;
-    }, 0);
-  }, [data, timeRangeSelections]);
-
   const handleAddOverlaySelection = (optionId: string): void => {
     setOverlaySelections((currentSelections) => {
       if (currentSelections.some((selection) => selection.optionId === optionId)) {
@@ -2055,7 +1894,7 @@ const SearchLines2View: React.FC<SearchLines2ViewProps> = ({
   };
 
   const handleToggleCancelledOverlayGroup = (groupId: string): void => {
-    setCancelledOverlayGroupIds((currentGroupIds) => {
+    setHiddenGroups((currentGroupIds) => {
       const nextGroupIds = new Set(currentGroupIds);
 
       if (nextGroupIds.has(groupId)) {
@@ -2068,47 +1907,197 @@ const SearchLines2View: React.FC<SearchLines2ViewProps> = ({
     });
   };
 
-  useEffect(() => {
-    const validGroupIds = new Set(overlayGroups.map((group) => group.id));
-
-    setCancelledOverlayGroupIds((currentGroupIds) => {
-      const nextGroupIds = new Set(
-        Array.from(currentGroupIds).filter((groupId) => validGroupIds.has(groupId)),
-      );
-
-      return nextGroupIds.size === currentGroupIds.size ? currentGroupIds : nextGroupIds;
-    });
-  }, [overlayGroups]);
-
   const handleAddTimeRangeSelection = (selection: TimeRangeSelection): void => {
-    setTimeRangeSelections((currentSelections) => [...currentSelections, selection]);
+    setRanges((currentSelections) => [...currentSelections, selection]);
   };
 
   const handleRemoveTimeRangeSelection = (selectionId: string): void => {
-    setTimeRangeSelections((currentSelections) =>
+    setRanges((currentSelections) =>
       currentSelections.filter((selection) => selection.id !== selectionId),
     );
   };
 
+  const overlayControls = (
+    <OverlayControls
+      placeholder={filterMode === "selected" ? "Mark a hierarchy node" : undefined}
+      overlayGroups={overlayGroups}
+      overlaySelections={validOverlaySelections}
+      overlayOptionById={overlayOptionById}
+      cancelledOverlayGroupIds={cancelledOverlayGroupIds}
+      onAddSelection={handleAddOverlaySelection}
+      onRemoveSelection={handleRemoveOverlaySelection}
+      onToggleLeafSymbols={handleToggleLeafSymbols}
+      onToggleCancelledGroup={handleToggleCancelledOverlayGroup}
+    />
+  );
+
+  return {
+    rankField, setRankField, columnMode, setColumnMode, includeDescendantMarkers, setIncludeDescendantMarkers,
+    selectedBandId, setSelectedBandId, model, columns, timeRangeSelections, overlayGroups, overlayControls,
+    cancelledOverlayGroupIds, validOverlaySelections, overlayOptionById,
+    handleAddTimeRangeSelection, handleRemoveTimeRangeSelection,
+  };
+}
+
+function TimelineHeader({
+  source, data, dataSelector, onOpenDataManipulator, informationAction, snapshotActions, selections,
+}: TimelineViewProps & {source: "searchLines2" | "searchActivity"; selections: TimeRangeSelection[]}) {
   return (
-    <div className="task-barchart">
+    <>
       <div className="task-barchart-header">
-        <h1>Search Lines</h1>
+        <h1>{source === "searchActivity" ? "Search Activity" : "Search Lines"}</h1>
         <div className="task-barchart-actions">
           {informationAction}
-          <Button type="primary" onClick={onOpenDataManipulator}>
-            Data
-          </Button>
+          <Button type="primary" onClick={onOpenDataManipulator}>Data</Button>
           {snapshotActions}
-          <SelectionSnapshotMenu
-            data={data}
-            selections={timeRangeSelections}
-          />
+          <SelectionSnapshotMenu source={source} data={data} selections={selections} />
         </div>
       </div>
-
       {dataSelector}
+    </>
+  );
+}
 
+export function SearchActivityView(props: TimelineViewProps) {
+  const {
+    rankField, setRankField, columnMode, setColumnMode, includeDescendantMarkers, setIncludeDescendantMarkers,
+    selectedBandId, setSelectedBandId, model, columns, timeRangeSelections, overlayControls,
+    cancelledOverlayGroupIds, validOverlaySelections, overlayOptionById, overlayGroups,
+    handleAddTimeRangeSelection, handleRemoveTimeRangeSelection,
+  } = useTimeline(props.data, "selected");
+  const layeredColumns = useMemo(() => {
+    const colors = new Map(overlayGroups.map(group => [group.id, group.color]));
+    const hierarchies = new Map(props.data?.users.users.map(user => [
+      user.user, activityHierarchy(user.hierarchy, colors),
+    ]));
+    return columns.map(column => ({
+      ...column,
+      bands: column.bands.flatMap((band): LayeredBand[] => {
+        if (!model.panelsByCell.has(band.id)) return [];
+        const bounds = getTimelineBounds(band.task, band.interactions, band.submissions);
+        if (!bounds) return [];
+        const hierarchy = hierarchies.get(band.user) ?? activityHierarchy([], colors);
+        const active = band.interactions.filter(event => event.task_is_active
+          && event.timestamp >= bounds.start && event.timestamp <= bounds.lineEnd)
+          .sort((a, b) => a.timestamp - b.timestamp);
+        const overlooks = new Set<FetchInteractionLogRow>();
+        const overlays = new Map<string, FetchInteractionLogRow[]>();
+        const interactions: FetchInteractionLogRow[] = [];
+        active.forEach((event, index) => {
+          if (event.cancelled || event.selected === false) return;
+          const groupId = hierarchy.get(event.abstract_type)?.groupId;
+          let marked = false;
+          for (const selection of validOverlaySelections) {
+            const option = overlayOptionById.get(selection.optionId);
+            if (!option || option.groupId !== groupId
+              || !matchesActivityPath(hierarchy, event, option.path, includeDescendantMarkers)) continue;
+            marked = true;
+            const label = selection.useLeafSymbols ? event.action : option.name;
+            const matches = overlays.get(label);
+            if (matches) matches.push(event);
+            else overlays.set(label, [event]);
+          }
+          if (!marked && groupId && cancelledOverlayGroupIds.has(groupId)) return;
+          interactions.push(event);
+          // Use the original next event, even when a display filter hides it.
+          if (shouldMarkOverlook(event, active[index + 1] ?? null, band.user, model.systemByUser)) {
+            overlooks.add(event);
+          }
+        });
+        return [{
+          ...band, start: bounds.start, end: bounds.lineEnd, interactions, hierarchy, overlooks, overlays,
+          submissions: getVisibleSubmissions(band.submissions, bounds.start, bounds.lineEnd)
+            .filter(answer => answer.selected !== false),
+        }];
+      }),
+    })).filter(column => column.bands.length);
+  }, [columns, model, cancelledOverlayGroupIds, validOverlaySelections, overlayOptionById,
+    includeDescendantMarkers, overlayGroups, props.data]);
+
+  return (
+    <div className="task-barchart search-activity">
+      <TimelineHeader {...props} source="searchActivity" selections={timeRangeSelections} />
+      <LayeredSearchLines
+        columns={layeredColumns}
+        users={model.users}
+        columnMode={columnMode}
+        onColumnMode={setColumnMode}
+        rankField={rankField}
+        onRankField={setRankField}
+        selectedBandId={selectedBandId}
+        onSelectBand={setSelectedBandId}
+        selections={timeRangeSelections}
+        onSelectRange={(band, start, end) => handleAddTimeRangeSelection({
+          id: createSelectionId(band.id, start, end), bandId: band.id,
+          user: band.user, taskName: band.taskName, start, end,
+        })}
+        onRemoveRange={handleRemoveTimeRangeSelection}
+        filters={(
+          <>
+            <Switch
+              checked={includeDescendantMarkers}
+              checkedChildren="Include descendants"
+              unCheckedChildren="Exact category"
+              onChange={setIncludeDescendantMarkers}
+            />
+            {overlayControls}
+          </>
+        )}
+      />
+    </div>
+  );
+}
+
+export default function SearchLines2View(props: TimelineViewProps) {
+  const {data} = props;
+  const {
+    rankField, setRankField, columnMode, setColumnMode, includeDescendantMarkers, setIncludeDescendantMarkers,
+    selectedBandId, setSelectedBandId, model, columns, timeRangeSelections, overlayGroups, overlayControls,
+    cancelledOverlayGroupIds, validOverlaySelections, overlayOptionById,
+    handleAddTimeRangeSelection, handleRemoveTimeRangeSelection,
+  } = useTimeline(data, "roots");
+  const [stackColumns, setStackColumns] = useState(false);
+  const selectedBand = useMemo(() => (
+    selectedBandId
+      ? columns.flatMap((column) => column.bands).find((band) => band.id === selectedBandId) ?? null
+      : null
+  ), [columns, selectedBandId]);
+  const topLevelGroupIdsByUser = useMemo(
+    () => getTopLevelActionGroupIds(data?.users.users ?? [], overlayGroups),
+    [data, overlayGroups],
+  );
+  const topLevelColorsByUser = useMemo(
+    () => getTopLevelActionColors(data?.users.users ?? [], overlayGroups),
+    [data, overlayGroups],
+  );
+  const selectedPairCount = data?.interactions.length ?? 0;
+  const interactionCount = data?.interactions.reduce(
+    (sum, interactionGroup) => sum + interactionGroup.interactions.length,
+    0,
+  ) ?? 0;
+  const selectedInteractionCount = useMemo(() => {
+    if (!data || !timeRangeSelections.length) {
+      return 0;
+    }
+
+    const rangesByBand = getSelectionRangesByBand(timeRangeSelections);
+
+    return data.interactions.reduce((sum, interactionGroup) => {
+      const ranges = rangesByBand.get(cellKey(interactionGroup.user, interactionGroup.task)) ?? [];
+
+      if (!ranges.length) {
+        return sum;
+      }
+
+      return sum + interactionGroup.interactions.filter((interaction) =>
+        isWithinAnySelectionRange(interaction.timestamp, ranges),
+      ).length;
+    }, 0);
+  }, [data, timeRangeSelections]);
+
+  return (
+    <div className="task-barchart">
+      <TimelineHeader {...props} source="searchLines2" selections={timeRangeSelections} />
       <section className="task-barchart-options">
         <div className="search-lines-2-options-left">
           <div className="search-lines-rank-switch">
@@ -2174,16 +2163,7 @@ const SearchLines2View: React.FC<SearchLines2ViewProps> = ({
         </div>
       </section>
 
-      <OverlayControls
-        overlayGroups={overlayGroups}
-        overlaySelections={validOverlaySelections}
-        overlayOptionById={overlayOptionById}
-        cancelledOverlayGroupIds={cancelledOverlayGroupIds}
-        onAddSelection={handleAddOverlaySelection}
-        onRemoveSelection={handleRemoveOverlaySelection}
-        onToggleLeafSymbols={handleToggleLeafSymbols}
-        onToggleCancelledGroup={handleToggleCancelledOverlayGroup}
-      />
+      {overlayControls}
 
       {!data || !columns.length ? (
         <div className="task-barchart-empty task-barchart-empty-state">No data</div>
@@ -2230,6 +2210,4 @@ const SearchLines2View: React.FC<SearchLines2ViewProps> = ({
       )}
     </div>
   );
-};
-
-export default SearchLines2View;
+}

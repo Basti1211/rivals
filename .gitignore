@@ -21,3 +21,5 @@
 node_modules
 frontend/.vscode/launch.json
 
+# Local visualization roadmap
+/frontend/LOG_VISUALIZATION_PLAN.md
